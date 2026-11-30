@@ -42,7 +42,9 @@ public struct BoundingBox: Equatable, Sendable {
 
     fileprivate init(_ b: GraciaBBox) {
         let m = b.minmax
-        self.init(min: SIMD3(m.0, m.1, m.2), max: SIMD3(m.3, m.4, m.5))
+        let lo = SIMD3(m.0, m.1, m.2), hi = SIMD3(m.3, m.4, m.5)
+        // An empty GraciaBBox is all zero (SDK.h).
+        self = (lo == .zero && hi == .zero) ? .empty : BoundingBox(min: lo, max: hi)
     }
 
     public var center: SIMD3<Float> { (min + max) * 0.5 }
@@ -55,7 +57,7 @@ public struct BoundingBox: Equatable, Sendable {
         simd_length(simd_max(simd_abs(min - point), simd_abs(max - point)))
     }
 
-    /// A fresh video stream reports an inverted box until its first frame decodes, so check finiteness too.
+    /// Unsettled streams map an all-zero `GraciaBBox` to ``empty`` (inverted), so check `min <= max` and finiteness.
     public var isValid: Bool {
         min.x <= max.x && min.y <= max.y && min.z <= max.z
             && min.x.isFinite && min.y.isFinite && min.z.isFinite
@@ -783,11 +785,12 @@ public final class Scene {
     @discardableResult
     public func pump() -> Bool {
         guard isVideo else { return false }
+        let ready = gracia_video_stream_ready(handle)
         if !isSettled { settle() }
-        return gracia_video_stream_ready(handle)
+        return ready
     }
 
-    /// Takes whatever metadata has landed; the rest still reads 0, or an inverted box.
+    /// Takes whatever metadata has landed; the rest still reads 0, or an empty box.
     private func settle() {
         if duration == 0 { duration = gracia_video_stream_duration(handle) }
         if splatsBudget == 0 {
