@@ -102,6 +102,7 @@ most errors:
   at 60 degrees vertical FOV; on a headset, compute the scene transform with
   `vrPlacement(viewpoint:head:)`. Each frame on a portal scene, pass `scene.portalFollow` to
   `camera.follow(_:)`.
+- **No MSAA for splats:** Gaussian splats are antialiased on their own and need no antialiasing in any form. Keep `sampleCount` at `1` on splat render targets unless regular scene geometry requires MSAA.
 - **Audio:** `GraciaContext` defaults to `audio: .device` (or `.none` / `.host(sampleRate:channels:)`
   with `readAudio(into:frameCount:)`). On iOS and visionOS, configure `AVAudioSession` (for example
   `.playback`). Set `scene.setSpeed(moves ? speed : 0)` and `context.setListener(cameraToWorld:)`
