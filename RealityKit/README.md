@@ -1,14 +1,14 @@
 # Gracia RealityKit macOS demo
 
-A small macOS RealityKit app that uses `GraciaRealityKit` (`GraciaARViewPostProcess`).
+A macOS RealityKit app over `GraciaRealityKit` (`GraciaARViewPostProcess`).
 
 Splats render with `.rgba8Unorm` (4 B/px) color and direct `.d16Unorm` (2 B/px) depth (no
-`DepthResolver`). One `half4` compute pass composites them against RealityKit color and depth. An
-orange RealityKit cube orbits through the splats to show live hardware depth occlusion.
+`DepthResolver`). One `half4` compute pass composites splats against RealityKit color and depth.
+An orange RealityKit cube orbits through the splats to show live hardware depth occlusion.
 
 ## Library types
 
-| Type | Platforms | Use |
+| Type | Platforms | Role |
 | --- | --- | --- |
 | `GraciaRealityBridge` | macOS 14 · iOS 16.4 · visionOS 26 | Core bridge, 3-frame ring, direct splat depth, `half4` compute composite |
 | `GraciaPostProcessEffect` | macOS 26 · iOS 26 | SwiftUI `RealityView` custom post-process with depth occlusion |
@@ -18,7 +18,7 @@ orange RealityKit cube orbits through the splats to show live hardware depth occ
 
 ## Build and run
 
-Run `xcodegen generate` **inside** `RealityKit/` so `path: ..` resolves to the repo root:
+Run `xcodegen generate` inside `RealityKit/` so `path: ..` resolves to the package root:
 
 ```sh
 brew install xcodegen        # once
@@ -27,12 +27,12 @@ xcodegen generate
 open GraciaRealityKitDemo.xcodeproj
 ```
 
-> If Xcode cannot find package products (`GraciaRealityKit`, `GraciaSDK`), close any other
-> Xcode window that has the root `Package.swift` open, then run
+> If Xcode cannot resolve `GraciaRealityKit` or `GraciaSDK`, close any other Xcode window that has
+> the root `Package.swift` open, then run
 > `xcodebuild -project GraciaRealityKitDemo.xcodeproj -resolvePackageDependencies` (or
-> **File → Packages → Reset Package Caches**).
+> **File -> Packages -> Reset Package Caches**).
 
-Build from the command line without a code signature:
+Build from the command line without code sign:
 
 ```sh
 xcodebuild -project GraciaRealityKitDemo.xcodeproj -scheme GraciaRealityKitDemo \
@@ -42,4 +42,6 @@ xcodebuild -project GraciaRealityKitDemo.xcodeproj -scheme GraciaRealityKitDemo 
 ## Controls
 
 - Click **Open Scene** to load a `.ply`, `.guf`, `.sog`, `.mint`, or `.grv` file.
-- Drag to orbit, pinch to zoom, and toggle **Occluder** to inspect depth occlusion.
+- Click **Play** / **Pause** for volumetric video playback.
+- Drag to orbit, pinch to zoom, click **Reset** to reframe the camera, and toggle **Occluder** to
+  inspect depth occlusion.

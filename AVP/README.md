@@ -1,24 +1,23 @@
 # Gracia visionOS demo (Apple Vision Pro)
 
-A Vision Pro app that plays a Gaussian-splat scene **in stereo, and immersively**. You step inside the
-scene, or you float it in your room, and you look around with your head. It is the visionOS counterpart
-to the iOS demo. On iOS you drive one camera from touch. Here the two eyes come straight from the
-headset, and the built-in VR path of the SDK does the stereo.
+A Vision Pro app that renders Gaussian-splat scenes in immersive stereo. Step inside the scene or
+float it in passthrough, move and scale it with hand pinches, and play volumetric video with
+spatial `.grv` audio.
 
-- **Control window** — select a `.ply`, `.sog`, `.mint`, or `.grv`; enter or exit the immersive space;
-  place and scale the scene; and play or scrub volumetric video. A small HUD shows splats, FPS, and
-  GPU use.
-- **Immersive space** — a [Compositor Services](https://developer.apple.com/documentation/compositorservices)
-  render loop draws the scene into the display, one eye for each texture-array slice.
+- **Control window:** open `.ply`, `.guf`, `.sog`, `.mint`, or `.grv` files; enter or exit the
+  immersive space; switch Mixed and Full immersion; recenter; and play or scrub video with a live
+  splat/FPS/GPU HUD.
+- **Immersive space:** a [Compositor Services](https://developer.apple.com/documentation/compositorservices)
+  loop draws both eyes in one multiview pass into a 2-slice layered texture while
   [ARKit](https://developer.apple.com/documentation/arkit/worldtrackingprovider) tracks the head.
 
-`GraciaView` and `mac-viewer` are macOS-only. Thus on visionOS you drive `GraciaSDK` and `GraciaCamera`
-yourself. This is the "Use the libraries directly" path of the main README, with the two things that
-Vision Pro adds: Compositor Services and the render for each eye.
+`GraciaView` and `mac-viewer` are macOS-only, so visionOS drives `GraciaSDK` directly. This app
+extends [`README.md`](../README.md#use-the-libraries-directly-ios--visionos) with Compositor
+Services and multiview stereo.
 
 ## Build and run
 
-XcodeGen generates the Xcode project from [`project.yml`](project.yml):
+Generate the Xcode project from [`project.yml`](project.yml) with XcodeGen:
 
 ```sh
 brew install xcodegen        # once
@@ -27,14 +26,13 @@ xcodegen generate
 open GraciaVisionDemo.xcodeproj
 ```
 
-Then set your signing team on the `GraciaVisionDemo` target, and run on a **physical Vision Pro**.
+Set your signing team on `GraciaVisionDemo` and run on a **physical Vision Pro**.
 
-> **Device only.** The fully immersive Metal render with Compositor Services is a device feature. The
-> visionOS Simulator cannot present it. The stereo splat render also needs real GPU hardware. Thus this
-> app builds for the Vision Pro only. (`SUPPORTED_PLATFORMS: xros` in `project.yml` makes Xcode refuse
-> the Simulator destination.)
+> **Device only.** Compositor Services immersive Metal output and `gracia_sdk.xcframework.zip`
+> (`xros-arm64` slice only) require real Vision Pro hardware (`SUPPORTED_PLATFORMS: xros` excludes
+> the Simulator).
 
-To compile-check from the command line, you need no signing:
+Compile-check from the command line without code sign:
 
 ```sh
 xcodebuild -project GraciaVisionDemo.xcodeproj -scheme GraciaVisionDemo \
@@ -43,42 +41,42 @@ xcodebuild -project GraciaVisionDemo.xcodeproj -scheme GraciaVisionDemo \
 
 ## Load a scene
 
-There is no bundled sample. In the window, tap **Open** and select a `.ply`, `.sog`, `.mint`, or `.grv`
-from Files. First, AirDrop or copy a file onto the device. The app copies the file into its container,
-thus the render thread can read it. Then tap **Enter Immersive Space**.
+No sample scene is bundled. AirDrop or copy a `.ply`, `.guf`, `.sog`, `.mint`, or `.grv` file to
+the Vision Pro, tap **Open** in the control window to import it into the app container, then tap
+**Enter Immersive Space**.
 
 ## Controls
 
-Move the scene **with your hands**, directly in the space:
+Move and scale the scene directly with hand pinches:
 
-| gesture | action |
+| Gesture | Action |
 | --- | --- |
-| pinch and drag, one hand | move the scene |
-| pinch with both hands | scale and rotate it |
+| One-hand pinch and drag | Move the scene |
+| Two-hand pinch | Scale and rotate |
 
-The control window holds the rest. It stays visible inside the space:
+Control window:
 
-| control | action |
+| Control | Action |
 | --- | --- |
-| **Enter / Exit Immersive Space** | open or close the stereo player |
-| **Immersion** | Mixed (the scene floats in your room over passthrough) or Full (passthrough is replaced, and you are inside the scene) |
-| **Recenter in front of me** | drop the scene again, sized and placed in front of your view |
-| **Play / scrub** | volumetric video (`.mint`, `.grv`) only |
+| **Enter / Exit Immersive Space** | Open or close the stereo player |
+| **Immersion** | **Mixed** (passthrough background) or **Full** (opaque black background) |
+| **Recenter in front of me** | Place the scene in front of your current gaze (or at the `.grv` VR viewpoint) |
+| **Play / scrub** | Volumetric video (`.mint`, `.grv`) playback |
 
-## How it fits together
+## Layout
 
 | File | Role |
 | --- | --- |
-| [`GraciaVisionApp.swift`](Sources/App/GraciaVisionApp.swift) | the `@main` app: a `WindowGroup` control panel and an `ImmersiveSpace` that hosts a `CompositorLayer`. |
-| [`ControlPanelView.swift`](Sources/App/ControlPanelView.swift) | the window UI: file import, open or close the space, immersion and playback, and the HUD. |
-| [`AppModel.swift`](Sources/App/AppModel.swift) | the window's `@Observable` state. It pushes every control change into the `RenderLink`. |
-| [`RenderLink.swift`](Sources/Immersive/RenderLink.swift) | the lock-guarded mailbox between the main actor and the render thread (control inputs in, status out). |
-| [`SpatialGestureController.swift`](Sources/Immersive/SpatialGestureController.swift) | maps hand pinches to the scene's model matrix. `layerRenderer.onSpatialEvent` feeds it (main actor), and the render thread applies it. This is ported from the production app. |
-| [`Placement.swift`](Sources/Immersive/Placement.swift) | the scene's *initial* placement, and Recenter: normalize to a graspable size, and drop it in front of the head. It also extracts head yaw and position. |
-| [`LayerConfiguration.swift`](Sources/Immersive/LayerConfiguration.swift) | picks the layer's color format, depth format, and layout, to match the Gracia pass. |
-| [`ImmersiveRenderer.swift`](Sources/Immersive/ImmersiveRenderer.swift) | the render loop: per-eye `RenderView`s from the drawable, `SplatsRenderer(vr: true).render(views:)`, multiview amplification into the layered texture, and scene load, placement, and playback. |
+| [`GraciaVisionApp.swift`](Sources/App/GraciaVisionApp.swift) | `@main` app with `AVAudioSession` `.playback`, `WindowGroup` panel, and `ImmersiveSpace` `CompositorLayer` |
+| [`ControlPanelView.swift`](Sources/App/ControlPanelView.swift) | Window UI: file import, immersive toggle, immersion style, playback bar, and HUD |
+| [`AppModel.swift`](Sources/App/AppModel.swift) | `@Observable` window state that pushes commands to `RenderLink` |
+| [`RenderLink.swift`](Sources/Immersive/RenderLink.swift) | Lock-guarded mailbox between the main actor and render thread |
+| [`SpatialGestureController.swift`](Sources/Immersive/SpatialGestureController.swift) | Maps `layerRenderer.onSpatialEvent` pinches to the scene model matrix |
+| [`Placement.swift`](Sources/Immersive/Placement.swift) | Initial placement and Recenter: uses `vrPlacement(viewpoint:head:)` when a `.grv` states a VR viewpoint, else sizes and places in front of the head |
+| [`LayerConfiguration.swift`](Sources/Immersive/LayerConfiguration.swift) | Picks `.rgba8Unorm_srgb`, `.depth32Float`, foveation, and `.layered` layout |
+| [`ImmersiveRenderer.swift`](Sources/Immersive/ImmersiveRenderer.swift) | Render loop: `SplatsRenderer(vr: true)`, `StereoMode.multiview` amplification, `.grv` spatial audio (`setListener` + `setSpeed`), placement, and playback |
 
-### The stereo camera math
+### Stereo camera math
 
 Each frame, for each eye `i` of the drawable:
 
@@ -88,52 +86,41 @@ let cameraToWorld = deviceAnchor.originFromAnchorTransform * drawable.views[i].t
 views.append(RenderView(projection: projection, cameraToWorld: cameraToWorld))
 ```
 
-The parts match the Gracia conventions exactly, thus nothing is flipped or transposed:
+These match `GraciaSDK` conventions directly:
 
-- **`.rightUpBack`** (right-handed, +Y up, +Z toward the viewer) *is* the Gracia camera basis (columns
-  right / up / back / eye, with back away from the view). `computeProjection` returns a
-  Metal-clip-space matrix. The depth range of the drawable is reverse-Z, thus it maps near→1, far→0.
-  Thus the Gracia pass is reverse-Z too (`.splats(format: .d32Float, reverseZ: true)`, compare
-  `.greater`, clear depth `0`).
-- **`originFromAnchorTransform`** is device-to-world (the pose of the head in the world).
-  `views[i].transform` is eye-to-device. Thus `originFromAnchorTransform * views[i].transform` is
-  eye-to-world, which the SDK inverts to the view matrix. The device pose left-multiplies.
-- The world placement of the scene uses the scene **model** transform (`scene.setTransform`), never
-  `cameraToWorld`.
+- **`.rightUpBack`** (right-handed, `+Y` up, `+Z` toward viewer) matches the Gracia camera basis.
+  `computeProjection` produces reverse-Z Metal clip depth (near 1, far 0), which matches
+  `.splats(format: .d32Float, reverseZ: true)` (compare `.greater`, clear depth `0`).
+- **`originFromAnchorTransform`** (device-to-world) left-multiplies `views[i].transform`
+  (eye-to-device) to give eye-to-world, which the SDK inverts to the view matrix.
+- Move the scene in the world with `scene.setTransform(_:)`, never with `cameraToWorld`.
 
-The two eyes render with `StereoMode.multiview`. `render(views: [left, right])` returns a **single
-vertex-amplified draw call** (`frame.color.mono`). One render pass runs it over the whole 2-slice
-layered texture (`colorTextures[0]` / `depthTextures[0]`, `renderTargetArrayLength = 2`). The shader of
-the SDK amplifies each vertex to two views (`[[amplification_id]]`), and it selects the matrix for each
-eye by that id. The SDK does not set the amplification on the encoder, thus you must do it:
+Both eyes draw in one pass with `StereoMode.multiview`: `render(views: [left, right])` returns one
+vertex-amplified draw call (`frame.color.mono`) for the 2-slice layered texture
+(`renderTargetArrayLength = 2`). Configure viewports and vertex amplification on the encoder before
+`execute(into:)`:
 
 ```swift
-encoder.setViewports([viewport, viewport])                 // amp 1 uses viewport index 1
+encoder.setViewports([viewport, viewport])
 encoder.setVertexAmplificationCount(2, viewMappings: [
     .init(viewportArrayIndexOffset: 0, renderTargetArrayIndexOffset: 0),
-    .init(viewportArrayIndexOffset: 1, renderTargetArrayIndexOffset: 1),   // amp 1 → slice 1
+    .init(viewportArrayIndexOffset: 1, renderTargetArrayIndexOffset: 1),
 ])
 ```
 
-This matches the Metal backend of the SDK. Depth comes from the
-same color pass (`.splats(reverseZ: true)`, stored to `depthTextures[0]`), thus the compositor can
-reproject. The path is reverse-Z throughout, and it matches `computeProjection` and the `depthRange` of
-the drawable.
+Depth writes in the same color pass (`.splats(format: .d32Float, reverseZ: true)`) so the
+compositor can reproject frames.
 
-## Notes and simplifications
+## Notes
 
-- **Hand-driven placement, with `onSpatialEvent`.** Compositor Services delivers the pinches
-  (`layerRenderer.onSpatialEvent`), the same indirect-pinch input that SwiftUI uses. Thus you need no
-  `HandTrackingProvider` and no hand-tracking authorization. There is no world anchor, thus a
-  relocalization can shift where the scene sits until you Recenter.
-- **Foveation is on** where the device supports it. The single layered (multiview) render pass applies
-  `drawable.rasterizationRateMaps.first`. Thus the periphery rasterizes at lower density, and the
-  compositor un-warps it at scan-out. Note: the SDK `render` takes only width, height, and
-  projection — no rate map. Thus it does not density-compensate the splat *footprint*. The geometry and
-  the blend warp correctly (clip-space geometry goes through the rate map), but the splat sizes
-  assume a uniform density. Check the periphery on the device. A fully density-correct result needs an
-  SDK `render` that accepts the rate map, as the production hybrid renderer does.
-- **No audio.** A `.mint` can carry an MP3 (`Scene.audioData`). This app does not connect it to an
-  `AVAudioPlayer` from the playhead, the same as the iOS demo.
-- **Passthrough (Mixed)** clears the color to alpha 0, thus the camera feed shows through. **Full**
-  clears to opaque black. The premultiplied splats of the scene blend over whichever mode you select.
+- **Hand input:** `layerRenderer.onSpatialEvent` delivers indirect pinches without
+  `HandTrackingProvider` permission. No world anchor is saved, so relocalization can shift the
+  scene until you tap Recenter.
+- **Foveation:** The layered pass attaches `drawable.rasterizationRateMaps.first` where supported.
+  Clip-space geometry warps through the rate map, while `SplatsRenderer.render` sizes splats for
+  uniform density (no rate map parameter).
+- **Audio:** `.grv` spatial audio plays automatically through `GraciaContext` (`audio: .device`,
+  `AVAudioSession` `.playback`, head listener pose). `.mint` MP3 bytes (`Scene.audioData`) are not
+  wired to an `AVAudioPlayer`.
+- **Immersion clear alpha:** **Mixed** clears color alpha to `0` for passthrough; **Full** clears
+  to opaque black. Premultiplied splats blend over both.
