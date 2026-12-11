@@ -100,7 +100,8 @@ final class ImmersiveRenderer {
             switch cfg.colorFormat {
             case .rgba16Float: .rgba16Float
             case .rgba8Unorm: .rgba8Unorm
-            case .rgba8Unorm_srgb: .rgba8Srgb
+            // Not `.rgba8Srgb`: the SDK's colours are already sRGB, and Metal would encode them again.
+            case .rgba8Unorm_srgb: .rgba8Unorm
             case .rgba32Float: .rgba32Float
             default: .rgba16Float
             }
@@ -245,12 +246,17 @@ final class ImmersiveRenderer {
         if inputs.recenter { needsPlacement = true; link.consumeRecenter() }
 
         if needsPlacement, let scene = scenes.first {
-            let box = scene.adaptiveBBox.isValid ? scene.adaptiveBBox : scene.boundingBox
-            // Wait for a real box — a video settles its bounds a few frames in.
-            if box.isValid {
-                let head = deviceAnchor?.isTracked == true ? deviceAnchor?.originFromAnchorTransform : nil
-                gestureController.resetToMatrix(GesturePlacement.initial(box: box, head: head))
+            let head = deviceAnchor?.isTracked == true ? deviceAnchor?.originFromAnchorTransform : nil
+            if let viewpoint = scene.viewpoints.vr {
+                gestureController.resetToMatrix(GesturePlacement.atViewpoint(viewpoint, head: head))
                 needsPlacement = false
+            } else {
+                let box = scene.adaptiveBBox.isValid ? scene.adaptiveBBox : scene.boundingBox
+                // Wait for a real box — a video settles its bounds a few frames in.
+                if box.isValid {
+                    gestureController.resetToMatrix(GesturePlacement.initial(box: box, head: head))
+                    needsPlacement = false
+                }
             }
         }
 
@@ -271,6 +277,8 @@ final class ImmersiveRenderer {
         // reproject at scan-out.
         drawable.deviceAnchor = anchor
         let worldFromDevice = anchor?.originFromAnchorTransform ?? matrix_identity_float4x4
+        // The listener of the sounds is the head, between the two eyes.
+        context?.setListener(cameraToWorld: worldFromDevice)
 
         // One RenderView per eye, straight from the drawable. `.rightUpBack` is exactly Gracia's
         // camera convention, so the projection needs no handedness or Y flip; the SDK inverts
@@ -303,7 +311,10 @@ final class ImmersiveRenderer {
         // each eye to its own slice. Alpha 0 clears to passthrough (mixed); alpha 1 to opaque black (full).
         let clearAlpha = inputs.immersion.isPassthrough ? 0.0 : 1.0
         let descriptor = MTLRenderPassDescriptor()
-        descriptor.colorAttachments[0].texture = drawable.colorTextures[0]
+        // A view in the pass's own format: on an sRGB layer that stores the SDK's colours untouched,
+        // and the compositor still reads the texture as sRGB.
+        descriptor.colorAttachments[0].texture =
+            drawable.colorTextures[0].makeTextureView(pixelFormat: pass.metalColorPixelFormat)
         descriptor.colorAttachments[0].loadAction = .clear
         descriptor.colorAttachments[0].storeAction = .store
         descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: clearAlpha)
@@ -331,7 +342,7 @@ final class ImmersiveRenderer {
         // Multiview emits ONE vertex-amplified draw for both eyes. The SDK's shader amplifies each
         // vertex to two views (ampId 0/1), indexes the per-eye matrices by ampId, and relies on the
         // view mapping to route each view to its slice. The SDK does NOT set the encoder-side
-        // amplification (its render backend does — see deps/fuji/.../metal/RenderPass.cpp), so we must:
+        // amplification (its render backend does), so we must:
         // two viewports (amp 1 uses viewport index 1) and mappings sending amp 1 to slice 1. Without
         // this, ampId stays 0 and only the left slice is drawn — the right eye is empty.
         if let calls = held?.color.mono {
@@ -402,6 +413,7 @@ final class ImmersiveRenderer {
             return
         }
         if scene.duration > 0 { scene.setPlaybackRange(0...scene.duration) }
+        needsPlacement = true
     }
 
     private func advancePlayback(inputs: RenderLink.Inputs, dt: Double) {
@@ -411,12 +423,14 @@ final class ImmersiveRenderer {
             playhead = min(max(0, seek), end)
             isReady = false
         }
-        // Stall the clock while a frame is still decoding so playback doesn't skip ahead.
-        if inputs.isPlaying, isReady, scene.duration > 0 {
+        // Stall the clock while a frame is still decoding so playback doesn't skip ahead; the sounds stop with it.
+        let moves = inputs.isPlaying && isReady && scene.duration > 0
+        if moves {
             playhead += dt * inputs.playbackSpeed
             if playhead >= scene.duration { playhead = 0 }
         }
         scene.setTime(playhead)
+        scene.setSpeed(moves ? inputs.playbackSpeed : 0)
         isReady = scene.pump()
     }
 
