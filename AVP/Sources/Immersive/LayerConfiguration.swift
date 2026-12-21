@@ -12,11 +12,12 @@ struct GraciaLayerConfiguration: CompositorLayerConfiguration {
     func makeConfiguration(
         capabilities: LayerRenderer.Capabilities, configuration: inout LayerRenderer.Configuration
     ) {
-        // Colour: Gracia has no BGRA format, so pick from the formats it *can* represent. `.rgba16Float`
-        // (HDR) is always offered on visionOS and is the natural fit; the sRGB/UNORM 8-bit forms are
-        // fallbacks. The renderer reads back whichever we land on and matches its pass to it.
+        // Colour: Gracia has no BGRA format, so pick from the formats it *can* represent. sRGB first,
+        // because that is what splat colours are: the compositor reads `.rgba16Float` as linear, which
+        // makes them far too bright. The renderer reads back whichever we land on and matches its
+        // pass to it.
         let colors = capabilities.supportedColorFormats(options: [])
-        let graciaColors: [MTLPixelFormat] = [.rgba16Float, .rgba8Unorm_srgb, .rgba8Unorm]
+        let graciaColors: [MTLPixelFormat] = [.rgba8Unorm_srgb, .rgba8Unorm, .rgba16Float]
         configuration.colorFormat = graciaColors.first(where: colors.contains) ?? .rgba16Float
 
         // Depth: 32-bit float. The drawable's depth range is stored reverse-Z, so the projection

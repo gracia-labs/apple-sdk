@@ -21,6 +21,7 @@ final class ViewerViewController: UIViewController {
     private let timeSlider = UISlider()
     private let clock = UILabel()
     private var arButton: UIBarButtonItem!
+    private var cameraControl: UISegmentedControl!
     private var isScrubbing = false
 
     override func viewDidLoad() {
@@ -83,11 +84,24 @@ final class ViewerViewController: UIViewController {
         arButton.isEnabled = false
         navigationItem.rightBarButtonItem = arButton
 
+        let symConfig = UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+        if let orbitImg = UIImage(systemName: "rotate.3d", withConfiguration: symConfig),
+           let lookImg = UIImage(systemName: "eye", withConfiguration: symConfig) {
+            orbitImg.accessibilityLabel = "Orbit"
+            lookImg.accessibilityLabel = "Look"
+            cameraControl = UISegmentedControl(items: [orbitImg, lookImg])
+        } else {
+            cameraControl = UISegmentedControl(items: ["Orbit", "Look"])
+        }
+        cameraControl.selectedSegmentIndex = 0
+        cameraControl.addTarget(self, action: #selector(cameraModeChanged(_:)), for: .valueChanged)
+        navigationItem.titleView = cameraControl
+
         hud.translatesAutoresizingMaskIntoConstraints = false
         hud.numberOfLines = 0
         hud.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         hud.textColor = .white
-        hud.text = "Tap Open to load a .ply, .sog or .mint scene."
+        hud.text = "Tap Open to load a .ply, .sog, .mint or .grv scene."
         hud.layer.shadowColor = UIColor.black.cgColor
         hud.layer.shadowRadius = 3
         hud.layer.shadowOpacity = 0.9
@@ -148,7 +162,7 @@ final class ViewerViewController: UIViewController {
     // MARK: - Loading
 
     @objc private func openTapped() {
-        // .ply / .sog / .mint aren't system types, so accept any file and validate by extension.
+        // .ply / .sog / .mint / .grv aren't system types, so accept any file and validate by extension.
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .item], asCopy: true)
         picker.delegate = self
         picker.allowsMultipleSelection = false
@@ -181,6 +195,11 @@ final class ViewerViewController: UIViewController {
 
     @objc private func togglePlayback() {
         metalView.isPlaying.toggle()
+    }
+
+    @objc private func cameraModeChanged(_ sender: UISegmentedControl) {
+        metalView.camera.freeLook = sender.selectedSegmentIndex == 1
+        metalView.requestFrame()
     }
 
     @objc private func scrubBegan() { isScrubbing = true }
