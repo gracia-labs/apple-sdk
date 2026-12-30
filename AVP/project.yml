@@ -3,11 +3,8 @@
 #   xcodegen generate          # writes GraciaVisionDemo.xcodeproj next to this file
 #   open GraciaVisionDemo.xcodeproj
 #
-# Mirrors the iOS demo's spec. The app depends on the local Swift package one directory up
-# (`../Package.swift`) and links its two platform-agnostic products, `GraciaSDK` + `GraciaCamera`.
-# `GraciaView`/`mac-viewer` are macOS-only and are not referenced here — on visionOS you drive the
-# renderer yourself, the same "any platform" path the iOS demo takes, plus the one thing Vision Pro
-# adds: stereo, head-tracked rendering through Compositor Services (the SDK's `vr: true` path).
+# Mirrors the iOS demo's spec. The app depends on `GraciaSDK` from the local Swift package one
+# directory up (`../Package.swift`) and renders head-tracked stereo through Compositor Services.
 #
 # System frameworks the renderer uses — CompositorServices, ARKit, Metal, SwiftUI — are auto-linked
 # on `import`, so they need no dependency entries here.
@@ -47,8 +44,6 @@ targets:
     dependencies:
       - package: gracia-sdk
         product: GraciaSDK
-      - package: gracia-sdk
-        product: GraciaCamera
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gracia.visiondemo

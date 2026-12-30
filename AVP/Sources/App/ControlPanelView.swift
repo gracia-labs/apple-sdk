@@ -1,6 +1,6 @@
 //
 //  The 2D control window: pick a scene, open/close the immersive space, and while it's open, adjust
-//  where the scene sits and (for volumetric video) drive playback. A small HUD mirrors the renderer.
+//  where the scene sits and (for 4DGS) drive playback. A small HUD mirrors the renderer.
 //
 
 import GraciaSDK
@@ -25,7 +25,7 @@ struct ControlPanelView: View {
                 if model.isImmersed {
                     Divider()
                     gestureSection
-                    if model.status.isVideo {
+                    if model.status.isDynamic {
                         Divider()
                         playbackSection
                     }
@@ -81,7 +81,7 @@ struct ControlPanelView: View {
                 Button {
                     showImporter = true
                 } label: {
-                    Label("Open .ply / .sog / .mint", systemImage: "folder")
+                    Label("Open .ply / .sog / .mint / .grv", systemImage: "folder")
                 }
 
                 Button(model.isImmersed ? "Exit Immersive Space" : "Enter Immersive Space") {
@@ -117,7 +117,7 @@ struct ControlPanelView: View {
         }
     }
 
-    // MARK: Playback (volumetric video)
+    // MARK: Playback (4DGS)
 
     private var playbackSection: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -162,7 +162,7 @@ struct ControlPanelView: View {
             Text(
                 String(
                     format: "%@ / %@ splats · %.0f fps · GPU %.0f MB",
-                    decimal(s.visibleSplats), decimal(s.splatsBudget), s.fps,
+                    s.visibleSplats.formatted(), s.splatsCount.formatted(), s.fps,
                     Double(s.gpuBytes) / 1e6)
             )
             .font(.footnote.monospaced()).foregroundStyle(.secondary)
@@ -170,12 +170,6 @@ struct ControlPanelView: View {
     }
 
     // MARK: Helpers
-
-    private func decimal(_ n: UInt32) -> String {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        return f.string(from: NSNumber(value: n)) ?? "\(n)"
-    }
 
     private func toggleImmersiveSpace() {
         Task {

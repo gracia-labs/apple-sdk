@@ -283,14 +283,8 @@ final class ARSplatsViewController: UIViewController {
 
     private func updateStatus(_ s: ARStatus) {
         instruction.text = s.isPlaced
-            ? "\(decimal(s.visibleSplats)) splats · pinch to resize · drag to spin · tap to move"
+            ? "\(s.visibleSplats.formatted()) splats · pinch to resize · drag to spin · tap to move"
             : "Point at a surface and tap to place the scene."
-    }
-
-    private func decimal(_ n: UInt32) -> String {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        return f.string(from: NSNumber(value: n)) ?? "\(n)"
     }
 
     @objc private func close() {

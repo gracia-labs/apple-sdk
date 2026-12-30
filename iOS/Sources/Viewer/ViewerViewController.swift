@@ -1,5 +1,5 @@
 //
-//  The 2D viewer screen: a full-screen `SplatsMetalView`, a HUD, a transport bar, and two buttons
+//  The 2D viewer screen: a full-screen `SplatsSceneView`, a HUD, a transport bar, and two buttons
 //  in the nav bar — Open (pick a scene) and AR (drop the loaded scene into the world).
 //
 //  Kept deliberately plain, like the mac demo: no settings, no appearance panel, just playback.
@@ -7,12 +7,13 @@
 
 import ARKit
 import GraciaSDK
+import GraciaView
 import Metal
 import UIKit
 import UniformTypeIdentifiers
 
 final class ViewerViewController: UIViewController {
-    private var metalView: SplatsMetalView!
+    private var metalView: SplatsSceneView!
     private var currentURL: URL?
 
     private let hud = UILabel()
@@ -21,6 +22,7 @@ final class ViewerViewController: UIViewController {
     private let timeSlider = UISlider()
     private let clock = UILabel()
     private var arButton: UIBarButtonItem!
+    private var cameraControl: UISegmentedControl!
     private var isScrubbing = false
 
     override func viewDidLoad() {
@@ -33,9 +35,7 @@ final class ViewerViewController: UIViewController {
             return
         }
         do {
-            // A cache directory lets HTTP(S) MINT streams cache chunks on disk; harmless for files.
-            let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-            metalView = try SplatsMetalView(device: device, cacheDirectory: cache)
+            metalView = try SplatsSceneView(device: device)
         } catch {
             presentFatal("Could not start the renderer.\n\(error)")
             return
@@ -43,7 +43,9 @@ final class ViewerViewController: UIViewController {
 
         metalView.translatesAutoresizingMaskIntoConstraints = false
         metalView.onStatus = { [weak self] in self?.updateStatus($0) }
-        metalView.onSceneLoaded = { [weak self] in self?.sceneLoaded($0) }
+        metalView.onSceneLoaded = { [weak self] urls in
+            if let first = urls.first { self?.sceneLoaded(first) }
+        }
         metalView.onError = { [weak self] in self?.report($0) }
         view.addSubview(metalView)
 
@@ -83,11 +85,24 @@ final class ViewerViewController: UIViewController {
         arButton.isEnabled = false
         navigationItem.rightBarButtonItem = arButton
 
+        let symConfig = UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+        if let orbitImg = UIImage(systemName: "rotate.3d", withConfiguration: symConfig),
+           let lookImg = UIImage(systemName: "eye", withConfiguration: symConfig) {
+            orbitImg.accessibilityLabel = "Orbit"
+            lookImg.accessibilityLabel = "Look"
+            cameraControl = UISegmentedControl(items: [orbitImg, lookImg])
+        } else {
+            cameraControl = UISegmentedControl(items: ["Orbit", "Look"])
+        }
+        cameraControl.selectedSegmentIndex = 0
+        cameraControl.addTarget(self, action: #selector(cameraModeChanged(_:)), for: .valueChanged)
+        navigationItem.titleView = cameraControl
+
         hud.translatesAutoresizingMaskIntoConstraints = false
         hud.numberOfLines = 0
         hud.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         hud.textColor = .white
-        hud.text = "Tap Open to load a .ply, .sog or .mint scene."
+        hud.text = "Tap Open to load a .ply, .sog, .mint or .grv scene."
         hud.layer.shadowColor = UIColor.black.cgColor
         hud.layer.shadowRadius = 3
         hud.layer.shadowOpacity = 0.9
@@ -148,7 +163,7 @@ final class ViewerViewController: UIViewController {
     // MARK: - Loading
 
     @objc private func openTapped() {
-        // .ply / .sog / .mint aren't system types, so accept any file and validate by extension.
+        // .ply / .sog / .mint / .grv aren't system types, so accept any file and validate by extension.
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .item], asCopy: true)
         picker.delegate = self
         picker.allowsMultipleSelection = false
@@ -157,7 +172,7 @@ final class ViewerViewController: UIViewController {
 
     private func open(_ url: URL) {
         do {
-            try metalView.load(url: url)
+            try metalView.load(urls: [url])
         } catch {
             report(error)
         }
@@ -183,6 +198,11 @@ final class ViewerViewController: UIViewController {
         metalView.isPlaying.toggle()
     }
 
+    @objc private func cameraModeChanged(_ sender: UISegmentedControl) {
+        metalView.camera.freeLook = sender.selectedSegmentIndex == 1
+        metalView.requestFrame()
+    }
+
     @objc private func scrubBegan() { isScrubbing = true }
     @objc private func scrubEnded() { isScrubbing = false }
 
@@ -190,9 +210,9 @@ final class ViewerViewController: UIViewController {
         metalView.seek(to: Double(sender.value))
     }
 
-    private func updateStatus(_ s: ViewerStatus) {
-        transportBackdrop.isHidden = !s.hasVideo
-        if s.hasVideo {
+    private func updateStatus(_ s: PlayerStatus) {
+        transportBackdrop.isHidden = !s.hasDynamic
+        if s.hasDynamic {
             let name = s.isPlaying ? "pause.fill" : "play.fill"
             playButton.setImage(UIImage(systemName: name), for: .normal)
             if s.duration > 0 {
@@ -204,16 +224,11 @@ final class ViewerViewController: UIViewController {
             }
         }
 
+        let sceneName = s.sceneNames.first ?? ""
         hud.text = String(
             format: "%@\n%@ / %@ splats · %.0f fps · GPU %.0f MB",
-            s.name, decimal(s.visibleSplats), decimal(s.splatsBudget),
+            sceneName, s.visibleSplats.formatted(), s.splatsCount.formatted(),
             s.fps, Double(s.gpuBytes) / 1e6)
-    }
-
-    private func decimal(_ n: UInt32) -> String {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        return f.string(from: NSNumber(value: n)) ?? "\(n)"
     }
 
     // MARK: - AR

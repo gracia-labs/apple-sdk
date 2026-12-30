@@ -1,7 +1,6 @@
 #if os(macOS)
 
 import Foundation
-import GraciaCamera
 import GraciaView
 
 struct ViewerOptions {
@@ -53,26 +52,27 @@ struct ViewerOptions {
             """
             mac-viewer [scene] [options]
 
-              scene...               one or more .ply, .sog (static) or .mint (video) files
+              scene...               one or more .ply, .guf, .sog (3DGS), .mint or .grv (4DGS) files
 
             Options:
-              --stream <url>         open an HTTP(S) MINT stream instead of a file
+              --stream <url>         open an HTTP(S) .grv or .mint stream instead of a file
               --token <token>        bearer token for --stream (optional)
               --screenshot <path>    render, write a PNG, and exit
               --frames <n>           frames to render before the screenshot (default 20)
               --reload <path>        load a second scene after 0.5s (exercises scene swapping)
               --split                side-by-side panes instead of compositing the scenes
               --zoom <factor>        zoom in after framing; >1 moves closer
-              --seek <seconds>       pause a video at this time (renders that frame)
+              --seek <seconds>       pause a 4DGS scene at this time (renders that frame)
 
             Controls:
               drag            orbit / look
               right-drag      pan (also ⌥-drag)
               scroll, pinch   zoom
               wasd rf qe      fly: move, up/down, roll (⇧ sprints; scroll sets speed)
-              space           play/pause video (speed slider in the transport bar)
+              space           play/pause 4DGS (speed slider in the transport bar)
               0               reset framing
               m               toggle mix / split (with more than one scene)
+              b (hold)        show the split dividers
               ⌘O              open one or more files (mix)
               ⌘L              open a stream (URL + optional token)
               ⌘K              set a scene flag (key + on/off)

@@ -84,7 +84,33 @@ struct ProjectionTests {
     @Test func normalizedFallsBackOnZero() {
         #expect(close(normalized(.zero, fallback: SIMD3(0, 0, -1)), SIMD3(0, 0, -1)))
         #expect(close(normalized(SIMD3(0, 3, 0), fallback: SIMD3(1, 0, 0)), SIMD3(0, 1, 0)))
-        #expect(close(withLength(.zero, 5, fallback: SIMD3(1, 0, 0)), SIMD3(5, 0, 0)))
+    }
+
+    /// `isReverseZ` detects finite, infinite (RealityKit / Compositor Services), and orthographic projections.
+    @Test func reverseZDetectionCoversFiniteInfiniteAndOrtho() {
+        let finiteReverse = GraciaMatrix.perspective(
+            fovYDegrees: 60, aspect: 1.5, near: 0.1, far: 100, reverseZ: true)
+        let finiteForward = GraciaMatrix.perspective(
+            fovYDegrees: 60, aspect: 1.5, near: 0.1, far: 100, reverseZ: false)
+        #expect(GraciaMatrix.isReverseZ(finiteReverse))
+        #expect(!GraciaMatrix.isReverseZ(finiteForward))
+
+        // Infinite reverse-Z perspective (RealityKit / Compositor Services): c2.z = 0, c3.z = +near.
+        let infiniteReverse = simd_float4x4(
+            SIMD4(1, 0, 0, 0), SIMD4(0, 1, 0, 0), SIMD4(0, 0, 0, -1), SIMD4(0, 0, 0.05, 0))
+        // Infinite forward-Z perspective: c2.z = -1, c3.z = -near.
+        let infiniteForward = simd_float4x4(
+            SIMD4(1, 0, 0, 0), SIMD4(0, 1, 0, 0), SIMD4(0, 0, -1, -1), SIMD4(0, 0, -0.05, 0))
+        #expect(GraciaMatrix.isReverseZ(infiniteReverse))
+        #expect(!GraciaMatrix.isReverseZ(infiniteForward))
+
+        // Orthographic projections (c2.w = 0): sign of c2.z flips between reverse-Z and forward-Z.
+        let orthoReverse = simd_float4x4(
+            SIMD4(1, 0, 0, 0), SIMD4(0, 1, 0, 0), SIMD4(0, 0, 0.01, 0), SIMD4(0, 0, 1, 1))
+        let orthoForward = simd_float4x4(
+            SIMD4(1, 0, 0, 0), SIMD4(0, 1, 0, 0), SIMD4(0, 0, -0.01, 0), SIMD4(0, 0, 0, 1))
+        #expect(GraciaMatrix.isReverseZ(orthoReverse))
+        #expect(!GraciaMatrix.isReverseZ(orthoForward))
     }
 }
 
@@ -160,7 +186,7 @@ struct PassDescriptorTests {
 
 /// Serialized, and the only suite that touches the GPU: the SDK is not internally synchronized, so
 /// two tests creating a context or compiling a pipeline variant at once race, and
-/// `gracia_splats_renderer_create` returns null.
+/// `gracia_renderer_create` returns null.
 @Suite("Live SDK", .serialized)
 struct LiveSDKTests {
     /// `nil` when there is no Metal device (headless CI); the tests then no-op.
@@ -175,7 +201,7 @@ struct LiveSDKTests {
     /// render pass needs tile geometry.
     @Test func depthAttachmentSelectsTheTilePath() throws {
         guard let context = try makeContext() else { return }
-        let renderer = try SplatsRenderer(context: context, maxSplatsCount: 1024)
+        let renderer = try SplatsRenderer(context: context)
 
         #expect(renderer.metalTileSettings(for: SplatsPassDescriptor(depth: .none)) == nil)
 
@@ -186,7 +212,7 @@ struct LiveSDKTests {
 
     @Test func applyTileSettingsWritesTheDescriptorOnlyForTheTilePath() throws {
         guard let context = try makeContext() else { return }
-        let renderer = try SplatsRenderer(context: context, maxSplatsCount: 1024)
+        let renderer = try SplatsRenderer(context: context)
 
         let descriptor = MTLRenderPassDescriptor()
         let untouchedWidth = descriptor.tileWidth
@@ -205,12 +231,32 @@ struct LiveSDKTests {
     @Test func missingFileFailsToLoad() throws {
         guard let context = try makeContext() else { return }
         let missing = URL(fileURLWithPath: "/nonexistent/scene.ply")
-        #expect(throws: GraciaError.self) { try Scene(url: missing, context: context) }
+        #expect(throws: GraciaError.self) { try Scene.openPlyFile(context: context, url: missing) }
+    }
+
+    /// A stream opens over HTTP(S) alone.
+    @Test func urlOfAnotherSchemeFailsToLoad() throws {
+        guard let context = try makeContext() else { return }
+        #expect(throws: GraciaError.self) { try Scene.openGrvStream(context: context, url: "ftp://example.com/scene.grv") }
     }
 
     /// The GPU goes idle without a scene, a renderer, or anything submitted.
     @Test func waitUntilIdleOnAnEmptyQueueReturns() throws {
         guard let context = try makeContext() else { return }
+        context.waitUntilIdle()
+    }
+
+    /// The optional depth resolver creates and destroys cleanly on a live Metal context.
+    @Test func depthResolverCreatesAndDestroys() throws {
+        guard let context = try makeContext() else { return }
+        let resolver = try DepthResolver(context: context)
+        let proj = GraciaMatrix.perspective(fovYDegrees: 60, aspect: 1, near: 0.1, far: 100)
+        if let cb = context.commandQueue.makeCommandBuffer() {
+            let empty = resolver.render(
+                depthDrawCall: nil, width: 64, height: 64, projection: proj, commandBuffer: cb)
+            #expect(empty.color.primary == nil)
+            #expect(empty.depth.primary == nil)
+        }
         context.waitUntilIdle()
     }
 }
@@ -219,20 +265,43 @@ struct LiveSDKTests {
 
 @Suite("Scene")
 struct SceneTests {
-    @Test func supportedExtensionsCoverStaticAndVideo() {
-        #expect(Scene.supportedExtensions == ["ply", "guf", "sog", "mint"])
+    /// A camera frames a box about a pivot off its centre by the farthest corner from the pivot.
+    @Test func radiusAboutAPointReachesTheFarthestCorner() {
+        let box = BoundingBox(min: SIMD3(-1, -2, -3), max: SIMD3(1, 2, 3))
+        #expect(box.radius(about: box.center) ~= box.radius)
+        #expect(box.radius(about: SIMD3(1, 2, 3)) ~= simd_length(SIMD3<Float>(2, 4, 6)))
+        #expect(box.radius(about: SIMD3(0, 3, 0)) ~= simd_length(SIMD3<Float>(1, 5, 3)))
     }
 
-    @Test func kindIsNamedAfterTheExtension() {
-        #expect(Scene.Kind(rawValue: "sog") == .sog)
-        #expect(Scene.Kind(rawValue: "mint") == .mint)
-        #expect(Scene.Kind(rawValue: "obj") == nil)
-        #expect(Scene.Kind.mint.isVideo)
-        #expect(!Scene.Kind.sog.isVideo)
+    @Test func supportedExtensionsCover3DGSAnd4DGS() {
+        #expect(Scene.supportedExtensions == ["ply", "guf", "sog", "mint", "grv"])
+    }
+
+    @Test func playbackClockClampsSpeedAndSeek() {
+        var clock = PlaybackClock()
+        clock.speed = 99
+        #expect(clock.speed == 8)
+        clock.speed = -2
+        #expect(clock.speed == 0)
+        clock.seek(to: 10, duration: 5)
+        #expect(clock.playhead < 5 && clock.playhead >= 4.99)
+        #expect(!clock.isReady)
+        clock.reset(for: nil)
+        #expect(clock.playhead == 0 && clock.isReady && clock.hasSettled)
+        #expect(!clock.needsContinuousFrames(for: nil))
+    }
+
+    @Test func sceneSourcePreservesExplicitFormatAndURL() {
+        let file = URL(fileURLWithPath: "/tmp/example.grv")
+        #expect(SceneSource.grvFile(file).url == file)
+        #expect(SceneSource.plyFile(file) != SceneSource.sogFile(file))
+        #expect(SceneSource.grvStream("https://example.com/a.grv").url.absoluteString == "https://example.com/a.grv")
+        #expect(SceneSource.mintStream("https://example.com/a.mint").url.absoluteString == "https://example.com/a.mint")
+        #expect(SceneSource.mintApi("https://example.com/a", token: "tok").url.absoluteString == "https://example.com/a")
     }
 
     /// The extension is the only thing `canLoad` has to go on; content stored under a bare id has
-    /// none, and takes ``Scene/init(url:kind:context:)`` instead.
+    /// none, and takes an explicit ``SceneSource`` instead.
     @Test func canLoadRejectsWhatItCannotName() {
         #expect(!Scene.canLoad(URL(fileURLWithPath: "/nonexistent/scene.ply")))
         #expect(!Scene.canLoad(URL(fileURLWithPath: "/nonexistent/9f2c1a")))
@@ -251,7 +320,7 @@ struct SceneTests {
         #expect(BoundingBox(min: SIMD3(-1, -1, -1), max: SIMD3(1, 1, 1)).isValid)
     }
 
-    /// A video scene's bounds are invalid until its first frame decodes, so a union must not let
+    /// A 4DGS scene's bounds are invalid until its first frame decodes, so a union must not let
     /// that poison the group's framing.
     @Test func unionIgnoresInvalidBoxes() {
         let a = BoundingBox(min: SIMD3(-1, -1, -1), max: SIMD3(0, 0, 0))

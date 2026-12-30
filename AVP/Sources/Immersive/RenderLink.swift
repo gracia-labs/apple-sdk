@@ -37,9 +37,9 @@ enum ImmersionMode: String, Sendable, CaseIterable, Identifiable {
 struct ImmersiveStatus: Sendable, Equatable {
     var sceneName: String = ""
     var loaded = false
-    var isVideo = false
+    var isDynamic = false
     var visibleSplats: UInt32 = 0
-    var splatsBudget: UInt32 = 0
+    var splatsCount: UInt32 = 0
     var fps: Double = 0
     var buffering = false
     var duration: Double = 0

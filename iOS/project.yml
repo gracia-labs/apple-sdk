@@ -3,9 +3,8 @@
 #   xcodegen generate          # writes GraciaiOSDemo.xcodeproj next to this file
 #   open GraciaiOSDemo.xcodeproj
 #
-# The app depends on the local Swift package one directory up (`../Package.swift`) and links its two
-# platform-agnostic products, `GraciaSDK` + `GraciaCamera`. `GraciaView`/`mac-viewer` are macOS-only
-# and are not referenced here — on iOS you drive the renderer yourself (see README, "any platform").
+# The app depends on the local Swift package one directory up (`../Package.swift`) and links
+# `GraciaSDK` and `GraciaView`.
 #
 # The xcframework ships only device slices (`ios-arm64`), so this builds and runs on a physical
 # device, not the simulator.
@@ -41,7 +40,7 @@ targets:
       - package: gracia-sdk
         product: GraciaSDK
       - package: gracia-sdk
-        product: GraciaCamera
+        product: GraciaView
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gracia.iosdemo

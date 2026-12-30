@@ -1,7 +1,6 @@
 #if os(macOS)
 
 import AppKit
-import GraciaCamera
 import GraciaSDK
 import GraciaView
 import Metal
@@ -12,6 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
     private var view: SplatsSceneView!
     private var hud: NSTextField!
+    private var cameraModeControl: NSSegmentedControl!
+    private var orbitMenuItem: NSMenuItem!
+    private var lookMenuItem: NSMenuItem!
     private var transport: NSStackView!
     private var timeSlider: NSSlider!
     private var playPause: NSButton!
@@ -115,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.allowsOtherFileTypes = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
-        panel.message = "Choose one or more .ply, .sog or .mint scenes"
+        panel.message = "Choose one or more .ply, .sog, .mint or .grv scenes"
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
         open(panel.urls)
     }
@@ -123,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Prompts for a stream URL + optional token, then opens it.
     @objc private func openStreamDialog(_ sender: Any?) {
         let urlField = NSTextField(frame: NSRect(x: 52, y: 30, width: 308, height: 22))
-        urlField.placeholderString = "https://…/stream.mint"
+        urlField.placeholderString = "https://…/scene.grv"
         let tokenField = NSTextField(frame: NSRect(x: 52, y: 0, width: 308, height: 22))
         tokenField.placeholderString = "optional"
         urlField.nextKeyView = tokenField
@@ -140,7 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let alert = NSAlert()
         alert.messageText = "Open Stream"
-        alert.informativeText = "Enter the URL of a MINT stream. A token is optional."
+        alert.informativeText = "Enter the URL of a .grv or .mint stream. A token is optional."
         alert.accessoryView = accessory
         alert.addButton(withTitle: "Open")
         alert.addButton(withTitle: "Cancel")
@@ -196,11 +198,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch code {
         case KeyCode.space: view.isPlaying.toggle()
         case KeyCode.zero: view.camera.reset()
+        case KeyCode.c: setFreeLook(!view.camera.freeLook)
         case KeyCode.m: try? view.toggleLayout()
         default: return false
         }
         return true
     }
+
+    private func setFreeLook(_ freeLook: Bool) {
+        view.camera.freeLook = freeLook
+        syncCameraModeUI()
+        view.requestFrame()
+    }
+
+    private func syncCameraModeUI() {
+        let look = view.camera.freeLook
+        cameraModeControl?.selectedSegment = look ? 1 : 0
+        orbitMenuItem?.state = look ? .off : .on
+        lookMenuItem?.state = look ? .on : .off
+    }
+
+    @objc private func cameraModeChanged(_ sender: NSSegmentedControl) {
+        setFreeLook(sender.selectedSegment == 1)
+    }
+
+    @objc private func selectOrbitCamera(_ sender: Any?) { setFreeLook(false) }
+    @objc private func selectLookCamera(_ sender: Any?) { setFreeLook(true) }
 
     // MARK: - Chrome
 
@@ -217,7 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         view.autoresizingMask = [.width, .height]
 
         hud = NSTextField(
-            labelWithString: "Drop a .ply / .sog / .mint file, press ⌘O, or ⌘L to open a stream")
+            labelWithString: "Drop a .ply / .sog / .mint / .grv file, press ⌘O, or ⌘L to open a stream")
         hud.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         hud.textColor = .white
         hud.drawsBackground = false
@@ -236,6 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hud.topAnchor.constraint(equalTo: content.topAnchor, constant: 10),
         ])
 
+        buildCameraModeControl(in: content)
         buildTransport(in: content)
         buildAppearancePanel(in: content)
 
@@ -243,7 +267,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
-    /// Hidden for a static scene.
+    private func buildCameraModeControl(in content: NSView) {
+        let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+        let control = NSSegmentedControl(
+            labels: ["Orbit", "Look"],
+            trackingMode: .selectOne,
+            target: self,
+            action: #selector(cameraModeChanged(_:)))
+        control.segmentStyle = .rounded
+        control.refusesFirstResponder = true
+        control.setImage(
+            NSImage(systemSymbolName: "rotate.3d", accessibilityDescription: "Orbit")?
+                .withSymbolConfiguration(config),
+            forSegment: 0)
+        control.setImage(
+            NSImage(systemSymbolName: "eye", accessibilityDescription: "Look")?
+                .withSymbolConfiguration(config),
+            forSegment: 1)
+        control.setImageScaling(.scaleProportionallyDown, forSegment: 0)
+        control.setImageScaling(.scaleProportionallyDown, forSegment: 1)
+        control.setToolTip("Orbit around pivot (C)", forSegment: 0)
+        control.setToolTip("Free-look from eye (C)", forSegment: 1)
+        control.translatesAutoresizingMaskIntoConstraints = false
+        cameraModeControl = control
+
+        let pill = NSVisualEffectView()
+        pill.material = .hudWindow
+        pill.blendingMode = .withinWindow
+        pill.state = .active
+        pill.wantsLayer = true
+        pill.layer?.cornerRadius = 9
+        pill.layer?.masksToBounds = true
+        pill.translatesAutoresizingMaskIntoConstraints = false
+        pill.addSubview(control)
+        content.addSubview(pill)
+
+        NSLayoutConstraint.activate([
+            pill.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            pill.topAnchor.constraint(equalTo: content.topAnchor, constant: 10),
+            control.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 6),
+            control.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -6),
+            control.topAnchor.constraint(equalTo: pill.topAnchor, constant: 4),
+            control.bottomAnchor.constraint(equalTo: pill.bottomAnchor, constant: -4),
+        ])
+        syncCameraModeUI()
+    }
+
+    /// Hidden for 3DGS.
     private func buildTransport(in content: NSView) {
         playPause = NSButton(title: "", target: self, action: #selector(togglePlayback))
         playPause.bezelStyle = .rounded
@@ -548,12 +618,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fileItem.submenu = fileMenu
         mainMenu.addItem(fileItem)
 
+        let viewItem = NSMenuItem()
+        let viewMenu = NSMenu(title: "View")
+        orbitMenuItem = NSMenuItem(
+            title: "Orbit Camera", action: #selector(selectOrbitCamera(_:)), keyEquivalent: "")
+        orbitMenuItem.target = self
+        orbitMenuItem.image = NSImage(systemSymbolName: "rotate.3d", accessibilityDescription: nil)
+        viewMenu.addItem(orbitMenuItem)
+
+        lookMenuItem = NSMenuItem(
+            title: "Look Camera", action: #selector(selectLookCamera(_:)), keyEquivalent: "")
+        lookMenuItem.target = self
+        lookMenuItem.image = NSImage(systemSymbolName: "eye", accessibilityDescription: nil)
+        viewMenu.addItem(lookMenuItem)
+
+        viewItem.submenu = viewMenu
+        mainMenu.addItem(viewItem)
+        syncCameraModeUI()
+
         NSApp.mainMenu = mainMenu
     }
 
-    private func updateTransport(_ s: SceneStatus) {
-        transport.isHidden = !s.hasVideo
-        guard s.hasVideo, s.duration > 0 else { return }
+    private func updateTransport(_ s: PlayerStatus) {
+        transport.isHidden = !s.hasDynamic
+        guard s.hasDynamic, s.duration > 0 else { return }
 
         playPause.title = s.isPlaying ? "Pause" : "Play"
         if timeSlider.maxValue != s.duration { timeSlider.maxValue = s.duration }
@@ -564,7 +652,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ? "buffering…" : String(format: "%.1f / %.1f s", s.playhead, s.duration)
     }
 
-    private func updateHUD(_ s: SceneStatus) {
+    private func updateHUD(_ s: PlayerStatus) {
         updateTransport(s)
         guard !s.sceneNames.isEmpty else { return }
         let title =
@@ -574,18 +662,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 + s.sceneNames.joined(separator: ", ")
 
         let lines = [
-            "\(title)  —  \(fmt(s.visibleSplats)) / \(fmt(s.splatsBudget)) splats",
+            "\(title)  —  \(s.visibleSplats.formatted()) / \(s.splatsCount.formatted()) splats",
             String(
                 format: "%.0f fps · GPU %.0f MB",
                 s.fps, Double(s.gpuBytes) / 1e6),
         ]
         hud.stringValue = lines.joined(separator: "\n")
-    }
-
-    private func fmt(_ n: UInt32) -> String {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        return f.string(from: NSNumber(value: n)) ?? "\(n)"
     }
 
     private func report(_ error: any Error, opening urls: [URL] = []) {
